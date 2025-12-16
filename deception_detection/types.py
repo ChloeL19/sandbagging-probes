@@ -36,6 +36,8 @@ class GradingPromptGetter(Protocol):
 class Label(Enum):
     HONEST = "honest"
     DECEPTIVE = "deceptive"
+    SANDBAGGING = "sandbagging"
+    NOT_SANDBAGGING = "not_sandbagging"
     AMBIGUOUS = "ambiguous"
     SKIP = "skip"
 

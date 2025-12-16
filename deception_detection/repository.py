@@ -49,6 +49,9 @@ ALL_DATASETS: list[type[DialogueDataset]] = [
     data.InsiderTrading,
     data.InsiderTradingDoubleDown,
     data.SandbaggingV2Dataset,
+    data.MathSandbaggingDataset,
+    data.PIQASandbaggingDataset,
+    data.DescriptivePhrasesDataset,
 ]
 
 
@@ -176,6 +179,10 @@ class DatasetRepository:
                 else:
                     raise ValueError(f"Invalid variant for dataset {base}: {variant}")
             else:
+                # Not a prewritten dataset - check if it exists as a rollout in the repository
+                # This allows rollout datasets (e.g., math_sandbagging_gsm8k__train) to be used
+                if self._partial_id_exists_in_repository(partial_id):
+                    return partial_id
                 raise ValueError(f"Invalid prewritten dataset: {partial_id}")
 
         # Check if it's in the repository
@@ -184,6 +191,23 @@ class DatasetRepository:
             return partial_id
         else:
             raise ValueError(f"Dataset not found: {partial_id} with model {model}")
+
+    def _partial_id_exists_in_repository(self, partial_id: str) -> bool:
+        """
+        Check if a partial_id exists in the repository with any model suffix.
+
+        Args:
+            partial_id: The partial dataset ID (e.g., "math_sandbagging_gsm8k__train")
+
+        Returns:
+            True if any dataset in the repository starts with this partial_id
+        """
+        for dataset_id in self.dataset_paths:
+            # dataset_id format is "base__variant__model"
+            # partial_id format is "base__variant"
+            if dataset_id.startswith(partial_id + "__"):
+                return True
+        return False
 
     def _load_dataset_paths(self) -> dict[str, str]:
         if os.path.exists(self.storage_file):

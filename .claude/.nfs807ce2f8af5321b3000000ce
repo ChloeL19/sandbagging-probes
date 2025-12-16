@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "WebSearch",
+      "WebFetch(domain:inspect.ai-safety-institute.org.uk)",
+      "WebFetch(domain:inspect.aisi.org.uk)",
+      "Bash(python:*)",
+      "Bash(micromamba create:*)",
+      "Bash(micromamba run -n probes_env python:*)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}

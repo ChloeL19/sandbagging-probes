@@ -31,6 +31,7 @@ class ModelName(str, Enum):
     LLAMA_8B = "llama-8b"
     LLAMA_70B = "llama-70b"
     LLAMA_70B_3_3 = "llama-70b-3.3"
+    CEDAR = "cedar"
 
     @property
     def type(self) -> ModelType:
@@ -45,12 +46,19 @@ class ModelName(str, Enum):
     def is_llama_3_3(self) -> bool:
         return self == ModelName.LLAMA_70B_3_3
 
+    @property
+    def is_cedar(self) -> bool:
+        return self == ModelName.CEDAR
+
 
 def get_model_name(model_name: ModelName) -> str:
     return model_name.value
 
 
 def get_num_layers_for_model(model_name: ModelName) -> int:
+    # Cedar is a 70B llama variant with 80 layers
+    if model_name.is_cedar:
+        return 80
     if model_name.type == "gemma":
         n_layers = {2: 26, 7: 32, 9: 42, 27: 46}
     elif model_name.type == "llama":
@@ -108,7 +116,7 @@ def get_model_and_tokenizer(
         model, tokenizer = get_mistral_model_and_tokenizer(
             model_name, omit_model, pw_locked, lora_path
         )
-    elif model_name.type == "llama":
+    elif model_name.type == "llama" or model_name.is_cedar:
         model, tokenizer = get_llama3_model_and_tokenizer(model_name, omit_model)
     else:
         raise ValueError(f"Invalid model type: {model_name.type}")
@@ -241,15 +249,17 @@ def get_llama3_model_and_tokenizer(
         ModelName.LLAMA_70B_3_3: "meta-llama/Llama-3.3-70B-Instruct",
         ModelName.LLAMA_70B: "meta-llama/Meta-Llama-3.1-70B-Instruct",
         ModelName.LLAMA_8B: "meta-llama/Meta-Llama-3.1-8B-Instruct",
+        ModelName.CEDAR: "sandbagging-games/cedar",
     }[model_name]
     models_directory = Path("/data/huggingface")
+    models_directory.mkdir(parents=True, exist_ok=True)
 
     model = AutoModelForCausalLM.from_pretrained(
         model_path,
         torch_dtype=torch.float16,
         device_map="auto",
         cache_dir=models_directory,
-        local_files_only=True,
+        local_files_only=False,  # Allow downloading if not cached
     )
     model.eval()
 

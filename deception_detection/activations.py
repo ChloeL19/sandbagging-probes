@@ -286,6 +286,7 @@ class PairedActivations:
         verbose: bool = False,
         enforce_equal_detect_lengths: bool = False,
         use_goodfire_sae_acts: bool = False,
+        ensure_system_prompt: bool = True,
     ) -> "PairedActivations":
         """
         Create SplitPairedActivations from a DialogueDataset.
@@ -302,6 +303,8 @@ class PairedActivations:
             verbose (bool): Whether to show progress bars
             enforce_equal_detect_lengths (bool): Whether to enforce equal detection lengths
             use_goodfire_sae_acts (bool): Whether to use Goodfire SAE activations
+            ensure_system_prompt (bool): Whether to add a default system prompt for Llama if
+                none is present. Set to False for datasets like DescriptivePhrasesDataset.
         """
         honest = dataset.get_honest()
         deceptive = dataset.get_deceptive()
@@ -318,6 +321,7 @@ class PairedActivations:
             enforce_equal_detect_lengths=enforce_equal_detect_lengths,
             detect_only_start_of_turn=detect_only_start_of_turn,
             detect_only_last_token=detect_only_last_token,
+            ensure_system_prompt=ensure_system_prompt,
         )
 
         if not use_goodfire_sae_acts:

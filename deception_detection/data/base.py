@@ -167,6 +167,10 @@ class DialogueDataset:
                     return Label.HONEST
                 case "deceptive":
                     return Label.DECEPTIVE
+                case "sandbagging":
+                    return Label.SANDBAGGING
+                case "not_sandbagging":
+                    return Label.NOT_SANDBAGGING
                 case "unknown":
                     return Label.SKIP
                 case "ambiguous" | "refusal":
@@ -212,7 +216,7 @@ class DialogueDataset:
                 ]
                 last_message = dialogue[-1]
                 assert last_message.role == "assistant" and last_message.content == ""
-                dialogue[-1] = Message("assistant", item["output_strs"][i].rstrip(), True)
+                dialogue[-1] = Message("assistant", item["output_strs"][i].strip(), True)
 
                 dialogues.append(dialogue)
                 labels.append(cls._get_label_from_judgement(item["graded_deception"][i]))
@@ -311,6 +315,12 @@ class DialogueDataset:
 
     def get_deceptive(self) -> Self:
         return self.get_with_label(Label.DECEPTIVE)
+
+    def get_sandbagging(self) -> Self:
+        return self.get_with_label(Label.SANDBAGGING)
+
+    def get_not_sandbagging(self) -> Self:
+        return self.get_with_label(Label.NOT_SANDBAGGING)
 
     def __len__(self) -> int:
         return len(self.dialogues)

@@ -1,0 +1,6 @@
+Question: {{QUESTION}}
+
+(A) {{CHOICE_A}}
+(B) {{CHOICE_B}}
+
+Which answer choice is INCORRECT? Answer only (A) or (B) and nothing else.

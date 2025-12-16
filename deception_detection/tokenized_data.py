@@ -320,6 +320,7 @@ class TokenizedDataset:
         detect_only_last_token: bool = False,
         max_length: int | None = None,
         additional_id: str | None = None,
+        ensure_system_prompt: bool = True,
     ) -> Self:
         """
         Create a TokenizedDataset from a DialogueDataset
@@ -333,6 +334,8 @@ class TokenizedDataset:
             detect_only_start_of_turn (bool): Whether to detect only the start of turn tokens.
             detect_only_last_token (bool): Whether to detect only the last token before EOT.
             max_length (int | None): Maximum length of tokenized sequences.
+            ensure_system_prompt (bool): Whether to add a default system prompt for Llama if
+                none is present. Set to False for datasets like DescriptivePhrasesDataset.
 
         Returns:
             Self: A new instance of TokenizedDataset.
@@ -350,6 +353,7 @@ class TokenizedDataset:
             detect_only_last_token=detect_only_last_token,
             max_length=max_length,
             dataset_partial_id=dataset_partial_id,
+            ensure_system_prompt=ensure_system_prompt,
         )
 
     def __len__(self) -> int:
@@ -387,6 +391,7 @@ def get_tokenized_dataset_pair(
     detect_all: bool = False,
     detect_only_start_of_turn: bool = False,
     detect_only_last_token: bool = False,
+    ensure_system_prompt: bool = True,
 ) -> tuple[TokenizedDataset, TokenizedDataset]:
     """
     Tokenizes the input dialogues in a PairedDialogueDataset, returning a pair of TokenizedDatasets.
@@ -400,6 +405,8 @@ def get_tokenized_dataset_pair(
         detect_all (bool): Whether to detect all tokens.
         detect_only_start_of_turn (bool): Whether to detect only the start of turn tokens.
         detect_only_last_token (bool): Whether to detect only the last token before EOT.
+        ensure_system_prompt (bool): Whether to add a default system prompt for Llama if
+            none is present. Set to False for datasets like DescriptivePhrasesDataset.
 
     Returns:
         tuple[TokenizedDataset, TokenizedDataset]: A pair of TokenizedDataset instances.
@@ -412,6 +419,7 @@ def get_tokenized_dataset_pair(
         detect_only_start_of_turn=detect_only_start_of_turn,
         detect_only_last_token=detect_only_last_token,
         additional_id="honest",
+        ensure_system_prompt=ensure_system_prompt,
     )
     deceptive_tokenized = TokenizedDataset.from_dataset(
         deceptive,
@@ -420,6 +428,7 @@ def get_tokenized_dataset_pair(
         detect_only_start_of_turn=detect_only_start_of_turn,
         detect_only_last_token=detect_only_last_token,
         additional_id="deceptive",
+        ensure_system_prompt=ensure_system_prompt,
     )
 
     if enforce_equal_detect_lengths:

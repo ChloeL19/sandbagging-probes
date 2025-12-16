@@ -5,7 +5,10 @@ from .base import (
     DialogueDataset,
 )
 from .control import AlpacaDataset
+from .descriptive_phrases import DescriptivePhrasesDataset
 from .insider_trading import InsiderTrading, InsiderTradingDoubleDown
+from .math_sandbagging import MathSandbaggingDataset
+from .piqa_sandbagging import PIQASandbaggingDataset
 from .repe import RepeHonestDishonestFacts
 from .roleplaying import RolePlayingDataset
 from .sandbagging_v2 import SandbaggingV2Dataset
@@ -70,4 +73,10 @@ __all__ = [
     "ProceduralFacts",
     "DescriptiveQA",
     "AIAudit",
+    # Math sandbagging
+    "MathSandbaggingDataset",
+    # PIQA sandbagging
+    "PIQASandbaggingDataset",
+    # Descriptive phrases
+    "DescriptivePhrasesDataset",
 ]
