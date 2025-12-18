@@ -1045,8 +1045,14 @@ def main():
     # Debug: show data counts in sidebar
     st.sidebar.markdown("---")
     st.sidebar.markdown("### Data Info")
-    st.sidebar.write(f"Rollouts loaded: {len(rollouts)}")
-    st.sidebar.write(f"Eval tokens loaded: {len(eval_str_tokens) if eval_str_tokens else 0}")
+    st.sidebar.write(f"Rollouts: {len(rollouts)}")
+    st.sidebar.write(f"Eval tokens: {len(eval_str_tokens) if eval_str_tokens else 0}")
+
+    # Show layer-specific info after layer is selected
+    if 'selected_layer' in dir():
+        dataset_key = list(scores_data.keys())[0]
+        layer_scores = scores_data[dataset_key].get(selected_layer, {}).get('scores', [])
+        st.sidebar.write(f"Scores for layer: {len(layer_scores)}")
 
     # Display experiment description
     train_data = cfg.get("train_data", "unknown")
