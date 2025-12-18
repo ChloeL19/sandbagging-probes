@@ -1,0 +1,6 @@
+streamlit>=1.28
+numpy
+pandas
+matplotlib
+scikit-learn
+pyyaml

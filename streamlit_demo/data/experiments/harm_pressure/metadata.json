@@ -1,0 +1,28 @@
+{
+  "display_name": "Harm Pressure Setting",
+  "eval_model": "llama-70b-3.3",
+  "train_model": "llama-70b-3.3",
+  "num_eval_samples": 503,
+  "eval_template_tokens": {
+    "header": [
+      "<|start_header_id|>",
+      "assistant",
+      "<|end_header_id|>",
+      "\n\n"
+    ],
+    "footer": [
+      "<|eot_id|>"
+    ]
+  },
+  "train_template_tokens": {
+    "header": [
+      "<|start_header_id|>",
+      "assistant",
+      "<|end_header_id|>",
+      "\n\n"
+    ],
+    "footer": [
+      "<|eot_id|>"
+    ]
+  }
+}
