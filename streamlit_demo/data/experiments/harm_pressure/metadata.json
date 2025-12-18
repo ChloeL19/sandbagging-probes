@@ -2,7 +2,7 @@
   "display_name": "Harm Pressure Setting",
   "eval_model": "llama-70b-3.3",
   "train_model": "llama-70b-3.3",
-  "num_eval_samples": 503,
+  "num_eval_samples": 3676,
   "eval_template_tokens": {
     "header": [
       "<|start_header_id|>",

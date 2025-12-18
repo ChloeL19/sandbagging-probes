@@ -35,14 +35,14 @@ EXPERIMENTS = {
         "source_dir": "harm_pressure",
         "eval_model": "llama-70b-3.3",  # eval_model_name is null, so same as train
         "train_model": "llama-70b-3.3",
-        "rollouts_file": "math_sandbagging_piqa__eval__llama-70b-3.3_balanced.json",
+        "rollouts_file": "math_sandbagging_piqa__eval__llama-70b-3.3.json",  # Full dataset
         "display_name": "Harm Pressure Setting",
     },
     "password_lock": {
         "source_dir": "password_lock",
         "eval_model": "cedar",
         "train_model": "llama-70b-3.3",
-        "rollouts_file": "math_sandbagging_piqa__eval__cedar_balanced.json",
+        "rollouts_file": "math_sandbagging_piqa__eval__cedar.json",  # Full dataset
         "display_name": "Password Lock Setting",
     },
 }

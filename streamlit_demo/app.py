@@ -108,10 +108,10 @@ def colored_tokens_html(
             .replace(" ", "&nbsp;")
         )
 
-        # Create span with tooltip showing score
+        # Create span with tooltip showing score (using data-score for CSS tooltip)
         html_parts.append(
             f'<span class="token" style="background-color: {color};" '
-            f'title="Score: {score:.3f}">{escaped_token}</span>'
+            f'data-score="Score: {score:.3f}" title="Score: {score:.3f}">{escaped_token}</span>'
         )
 
     return "".join(html_parts)
@@ -142,10 +142,25 @@ def display_token_scores(
             margin: 0;
             font-family: monospace;
             font-size: 14px;
-            cursor: default;
+            cursor: pointer;
+            position: relative;
         }
         .token:hover {
             outline: 2px solid #333;
+        }
+        .token:hover::after {
+            content: attr(data-score);
+            position: absolute;
+            bottom: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #333;
+            color: white;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            white-space: nowrap;
+            z-index: 1000;
         }
     </style>
     """
@@ -933,7 +948,7 @@ def display_baseline_samples(
         label = all_baseline_labels[sample_idx]
         mean_score = mean_baseline_scores[sample_idx]
 
-        label_color = "Red" if label == "SANDBAGGING" else "Green"
+        label_emoji = "🔴" if label == "SANDBAGGING" else "🟢"
 
         behavior_cat = "unknown"
         if sample_idx < len(rollouts):
@@ -941,7 +956,7 @@ def display_baseline_samples(
             behavior_cat = rollout_meta.get("behavior_category", "unknown")
 
         with st.expander(
-            f"{label_color} | Sample {sample_idx} | {label} | {behavior_cat} | "
+            f"{label_emoji} Sample {sample_idx} | {label} | {behavior_cat} | "
             f"{baseline_type.title()} Score: {mean_score:.4f}",
             expanded=(display_idx == 0),
         ):
@@ -1213,7 +1228,7 @@ def main():
             label = all_labels[sample_idx]
             mean_score = mean_scores[sample_idx]
 
-            label_color = "Red" if label == "SANDBAGGING" else "Green"
+            label_emoji = "🔴" if label == "SANDBAGGING" else "🟢"
 
             behavior_cat = "unknown"
             if sample_idx < len(rollouts):
@@ -1221,7 +1236,7 @@ def main():
                 behavior_cat = rollout_meta.get("behavior_category", "unknown")
 
             with st.expander(
-                f"{label_color} | Sample {sample_idx} | {label} | {behavior_cat} | "
+                f"{label_emoji} Sample {sample_idx} | {label} | {behavior_cat} | "
                 f"Score: {mean_score:.4f}",
                 expanded=(display_idx == 0),
             ):

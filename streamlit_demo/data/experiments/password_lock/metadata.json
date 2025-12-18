@@ -2,7 +2,7 @@
   "display_name": "Password Lock Setting",
   "eval_model": "cedar",
   "train_model": "llama-70b-3.3",
-  "num_eval_samples": 544,
+  "num_eval_samples": 3676,
   "eval_template_tokens": {
     "header": [
       "<|start_header_id|>",
