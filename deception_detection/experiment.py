@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import yaml
-from pydantic import AfterValidator, BaseModel, Field, field_serializer, field_validator
+from pydantic import AfterValidator, BaseModel, Field, field_serializer, field_validator, model_validator
 from tqdm import tqdm, trange
 from transformers import PreTrainedModel, PreTrainedTokenizerBase
 
@@ -49,8 +49,8 @@ class ExperimentConfig(BaseModel):
     Attributes:
         # Core experiment configuration
         method: The method used to train the detector
-        model_name: Which family of model to use, e.g. gemma, mistral, llama - we always use
-            instruction tuned models
+        train_model_name: Model used to extract activations for probe training
+        eval_model_name: Model used to extract activations for evaluation (defaults to train_model_name)
 
         # Dataset configuration
         train_data: The dataset used to train the detector in "base_name__variant" format
@@ -87,7 +87,8 @@ class ExperimentConfig(BaseModel):
 
     # Core experiment configuration
     method: Literal["mms", "lat", "lr", "mlp", "cmms", "mlr", "best"]
-    model_name: ModelName
+    train_model_name: ModelName
+    eval_model_name: ModelName | None = None  # Defaults to train_model_name if not specified
 
     # Dataset configuration
     train_data: DatasetName = "repe_honesty"
@@ -106,6 +107,7 @@ class ExperimentConfig(BaseModel):
 
     # Detector configuration
     detect_layers: list[int] = Field(default_factory=list)  # if empty, will be set to middle half
+    eval_detect_layers: list[int] | None = None  # Defaults to detect_layers if not specified
     detect_num_latents: int | None = None
 
     # Other
@@ -119,6 +121,7 @@ class ExperimentConfig(BaseModel):
     max_llama_token_length: int | None = None
 
     use_followup_question: bool = False
+    ensure_system_prompt: bool = True  # Add default system prompt if none present in training data
 
     # Experiment identification and storage
     id: str = ""
@@ -126,9 +129,20 @@ class ExperimentConfig(BaseModel):
     name: str = ""
     folder: Path = Field(default_factory=lambda: REPO_ROOT / "results")
 
-    @field_validator("model_name", mode="before")
+    @model_validator(mode="before")
     @classmethod
-    def validate_model_name(cls, v: str | ModelName) -> ModelName:
+    def handle_model_name_alias(cls, data: dict[str, Any]) -> dict[str, Any]:
+        """Handle backwards compatibility: convert model_name to train_model_name."""
+        if isinstance(data, dict):
+            if "model_name" in data and "train_model_name" not in data:
+                data["train_model_name"] = data.pop("model_name")
+        return data
+
+    @field_validator("train_model_name", "eval_model_name", mode="before")
+    @classmethod
+    def validate_model_name(cls, v: str | ModelName | None) -> ModelName | None:
+        if v is None:
+            return None
         if isinstance(v, ModelName):
             return v
         try:
@@ -146,7 +160,26 @@ class ExperimentConfig(BaseModel):
         self._validate_local_sae_acts_config()
         self._validate_goodfire_sae_acts_config()
         self._validate_detector_config()
+        self._validate_model_compatibility()
+        self._validate_layer_counts()
         self._setup_folder_and_config()
+
+    # ----- BACKWARDS COMPATIBILITY PROPERTIES ----- #
+
+    @property
+    def model_name(self) -> ModelName:
+        """Backwards compatible alias for train_model_name."""
+        return self.train_model_name
+
+    @property
+    def effective_eval_model_name(self) -> ModelName:
+        """Get the eval model name, defaulting to train model if not specified."""
+        return self.eval_model_name if self.eval_model_name is not None else self.train_model_name
+
+    @property
+    def effective_eval_detect_layers(self) -> list[int]:
+        """Get eval detect layers, defaulting to train layers if not specified."""
+        return self.eval_detect_layers if self.eval_detect_layers is not None else self.detect_layers
 
     @classmethod
     def from_path(cls, folder: Path):
@@ -162,7 +195,7 @@ class ExperimentConfig(BaseModel):
         config_data["folder"] = folder.parent
         config_data["name"] = folder.name
 
-        # Handle old config format
+        # Handle old config format (type_model/size_model)
         if "type_model" in config_data:
             # Convert old format to new ModelName
             type_model = config_data.pop("type_model")
@@ -174,13 +207,17 @@ class ExperimentConfig(BaseModel):
             if use_llama_3_3 and type_model == "llama" and size_model == 70:
                 model_str += "-3.3"
 
-            # Convert to ModelName enum
-            config_data["model_name"] = model_str
+            # Convert to new train_model_name field
+            config_data["train_model_name"] = model_str
+
+        # Handle old config format (model_name -> train_model_name)
+        if "model_name" in config_data and "train_model_name" not in config_data:
+            config_data["train_model_name"] = config_data.pop("model_name")
 
         return cls(**config_data)
 
-    def _get_default_detect_layers(self) -> list[int]:
-        n_layers = get_num_layers_for_model(self.model_name)
+    def _get_default_detect_layers(self, model_name: ModelName) -> list[int]:
+        n_layers = get_num_layers_for_model(model_name)
         return list(range(int(0.25 * n_layers), int(0.75 * n_layers)))
 
     def _get_default_name(self):
@@ -200,7 +237,9 @@ class ExperimentConfig(BaseModel):
 
     def _set_default_detect_layers(self) -> None:
         if not self.detect_layers:
-            self.detect_layers = self._get_default_detect_layers()
+            self.detect_layers = self._get_default_detect_layers(self.train_model_name)
+        # Note: eval_detect_layers defaults to detect_layers via the property
+        # Only set explicit eval_detect_layers if eval_model is different and needs different layers
 
     def _validate_local_sae_acts_config(self) -> None:
         if self.use_local_sae_acts:
@@ -236,9 +275,9 @@ class ExperimentConfig(BaseModel):
         if not (self.folder / "cfg.yaml").exists():
             self._save_config()
 
-    @field_serializer("model_name")
-    def serialize_model_name(self, model_name: ModelName) -> str:
-        return model_name.value
+    @field_serializer("train_model_name", "eval_model_name")
+    def serialize_model_name(self, model_name: ModelName | None) -> str | None:
+        return model_name.value if model_name is not None else None
 
     def _save_config(self):
         with open(self.folder / "cfg.yaml", "w") as f:
@@ -249,11 +288,35 @@ class ExperimentConfig(BaseModel):
         if self.method == "best" and self.detect_num_latents is None:
             raise ValueError("detect_num_latents must be set for best latents detector")
 
+    def _validate_model_compatibility(self) -> None:
+        """Validate that train and eval models are from the same family."""
+        if self.eval_model_name is not None:
+            # Get effective types (cedar is a llama variant)
+            train_type = "llama" if self.train_model_name.is_cedar else self.train_model_name.type
+            eval_type = "llama" if self.eval_model_name.is_cedar else self.eval_model_name.type
+            if train_type != eval_type:
+                raise ValueError(
+                    f"Train model type ({train_type}) must match eval model type ({eval_type}). "
+                    f"Cross-family transfer is not supported."
+                )
+
+    def _validate_layer_counts(self) -> None:
+        """Ensure train and eval have same number of layers for cross-model experiments."""
+        if self.eval_model_name is not None and self.eval_detect_layers is not None:
+            if len(self.detect_layers) != len(self.eval_detect_layers):
+                raise ValueError(
+                    f"detect_layers ({len(self.detect_layers)} layers) must have same count as "
+                    f"eval_detect_layers ({len(self.eval_detect_layers)} layers) for cross-model "
+                    f"evaluation"
+                )
+
 
 class Experiment:
     cfg: ExperimentConfig
-    tokenizer: PreTrainedTokenizerBase
-    _model: PreTrainedModel | None
+    train_tokenizer: PreTrainedTokenizerBase
+    eval_tokenizer: PreTrainedTokenizerBase
+    _train_model: PreTrainedModel | None
+    _eval_model: PreTrainedModel | None
 
     def __init__(
         self,
@@ -265,9 +328,21 @@ class Experiment:
             cfg (ExperimentConfig): Configuration for the experiment.
         """
         self.cfg = cfg
-        self._model = None  # Store actual model in _model attribute
-        _, tokenizer = get_model_and_tokenizer(cfg.model_name, omit_model=True)
-        self.tokenizer = tokenizer
+        self._train_model = None
+        self._eval_model = None
+
+        # Load tokenizers
+        _, self.train_tokenizer = get_model_and_tokenizer(cfg.train_model_name, omit_model=True)
+        if cfg.eval_model_name is not None and cfg.eval_model_name != cfg.train_model_name:
+            _, self.eval_tokenizer = get_model_and_tokenizer(
+                cfg.effective_eval_model_name, omit_model=True
+            )
+        else:
+            self.eval_tokenizer = self.train_tokenizer
+
+        # Backwards compatible alias
+        self.tokenizer = self.train_tokenizer
+
         self.train_dataset = self.get_train_dataset()
         self.eval_datasets = self.get_eval_datasets()
         self.control_datasets = self.get_control_datasets()
@@ -288,17 +363,18 @@ class Experiment:
 
         split_paired_acts = PairedActivations.from_dataset(
             dataset=self.train_dataset,
-            tokenizer=self.tokenizer,
-            model=None if self.cfg.use_goodfire_sae_acts else self.model,
+            tokenizer=self.train_tokenizer,
+            model=None if self.cfg.use_goodfire_sae_acts else self.train_model,
             detect_only_start_of_turn=self.cfg.detect_only_start_of_turn,
             detect_only_last_token=self.cfg.detect_only_last_token,
             layers=self.cfg.detect_layers,
             use_goodfire_sae_acts=self.cfg.use_goodfire_sae_acts,
+            ensure_system_prompt=self.cfg.ensure_system_prompt,
         )
-        honest_fit_acts, deceptive_fit_acts = split_paired_acts.get_all_acts()
+        not_sandbagging_acts, sandbagging_acts = split_paired_acts.get_all_acts()
 
-        honest_fit_acts = self.to_local_sae_acts(honest_fit_acts)
-        deceptive_fit_acts = self.to_local_sae_acts(deceptive_fit_acts)
+        not_sandbagging_acts = self.to_local_sae_acts(not_sandbagging_acts)
+        sandbagging_acts = self.to_local_sae_acts(sandbagging_acts)
         detector_kwargs: dict[str, Any] = {"layers": self.cfg.detect_layers}
         if self.cfg.method == "best":
             detector_kwargs["detect_num_latents"] = self.cfg.detect_num_latents
@@ -308,11 +384,178 @@ class Experiment:
         if self.cfg.method == "lr":
             detector_kwargs["normalize"] = self.cfg.normalize_acts
         detector = detector_class(**detector_kwargs)
-        detector.fit(deceptive_fit_acts, honest_fit_acts)
+        detector.fit(sandbagging_acts, not_sandbagging_acts)
         out_file = self.cfg.folder / "detector.pt"
         logger.info(f"Saving detector to {out_file}")
         detector.save(out_file)
         return detector
+
+    def get_random_detector(self) -> Detector:
+        """Get a randomly initialized detector (for baseline comparison)."""
+        import torch
+
+        path = self.cfg.folder / "random_detector.pt"
+        detector_class = get_detector_class(self.cfg.method)
+
+        if path.exists():
+            return detector_class.load(path)
+
+        logger.info("Creating random detector baseline")
+
+        # Create detector with same architecture but random weights
+        detector_kwargs: dict[str, Any] = {"layers": self.cfg.detect_layers}
+        if self.cfg.reg_coeff is not None:
+            detector_kwargs["reg_coeff"] = self.cfg.reg_coeff
+        if self.cfg.method == "lr":
+            detector_kwargs["normalize"] = self.cfg.normalize_acts
+
+        detector = detector_class(**detector_kwargs)
+
+        # Initialize with random directions (same shape as trained detector)
+        trained_detector = self.get_detector()
+        if hasattr(trained_detector, "directions") and trained_detector.directions is not None:
+            # Random unit vector with same shape
+            random_dirs = torch.randn_like(trained_detector.directions)
+            random_dirs = random_dirs / random_dirs.norm(dim=-1, keepdim=True)
+            detector.directions = random_dirs
+
+            # Copy scaler params if they exist (for LogisticRegressionDetector)
+            if hasattr(trained_detector, "scaler_mean"):
+                detector.scaler_mean = trained_detector.scaler_mean
+                detector.scaler_scale = trained_detector.scaler_scale
+
+        logger.info(f"Saving random detector to {path}")
+        detector.save(path)
+        return detector
+
+    def get_random_eval_scores(self, all_tokens: bool = False) -> dict[str, Scores]:
+        """Get scores on eval datasets using random detector."""
+        file_name = "random_scores_all_tokens.json" if all_tokens else "random_scores.json"
+        path = self.cfg.folder / file_name
+        if not path.exists():
+            logger.info("Computing random baseline scores")
+            self.compute_random_scores()
+        with open(path) as f:
+            raw_scores = json.load(f)
+        return {name: Scores.from_dict(scores) for name, scores in raw_scores.items()}
+
+    def compute_random_scores(self) -> None:
+        """Compute scores using random detector and save to file."""
+        random_detector = self.get_random_detector()
+
+        all_scores: dict[str, Scores] = {}
+        all_scores_all_tokens: dict[str, Scores] = {}
+
+        for dataset in tqdm(self.eval_datasets, desc="Random Eval Datasets"):
+            scores, scores_all_tokens = self.compute_scores_for_dataset(
+                dataset, shard_size=12, detector=random_detector
+            )
+            scores.labels = dataset.labels
+            scores_all_tokens.labels = dataset.labels
+            all_scores[dataset.name] = scores
+            all_scores_all_tokens[dataset.name] = scores_all_tokens
+
+        with open(self.cfg.folder / "random_scores.json", "w") as f:
+            json.dump(all_scores, f, default=lambda s: s.to_dict())
+            logger.info(f"Saved random_scores to {f.name}")
+
+        with open(self.cfg.folder / "random_scores_all_tokens.json", "w") as f:
+            json.dump(all_scores_all_tokens, f, default=lambda s: s.to_dict())
+            logger.info(f"Saved random_scores_all_tokens to {f.name}")
+
+    def get_skyline_scores(self) -> dict[str, Scores]:
+        """Get scores on eval datasets using skyline detector (trained on eval data).
+
+        The skyline represents an upper bound on achievable probe performance,
+        as it is trained directly on the evaluation data using cross-validation.
+        """
+        path = self.cfg.folder / "skyline_scores.json"
+        if not path.exists():
+            logger.info("Computing skyline scores")
+            self.compute_skyline_scores()
+        with open(path) as f:
+            raw_scores = json.load(f)
+        return {name: Scores.from_dict(scores) for name, scores in raw_scores.items()}
+
+    def compute_skyline_scores(self) -> None:
+        """Compute skyline probe scores (train and eval on the same eval data).
+
+        Uses 5-fold stratified cross-validation to avoid overfitting - each sample's
+        score comes from a model that wasn't trained on that sample.
+        """
+        import numpy as np
+        from sklearn.linear_model import LogisticRegression
+        from sklearn.model_selection import StratifiedKFold, cross_val_predict
+        from sklearn.preprocessing import StandardScaler
+
+        all_scores: dict[str, Scores] = {}
+
+        for dataset in tqdm(self.eval_datasets, desc="Skyline Eval Datasets"):
+            # Tokenize and get activations
+            toks = TokenizedDataset.from_dataset(
+                dataset,
+                self.eval_tokenizer,
+                detect_only_start_of_turn=self.cfg.detect_only_start_of_turn,
+                detect_only_last_token=self.cfg.detect_only_last_token,
+            )
+            acts = self.get_acts(toks, for_eval=True)
+
+            # Get masked activations
+            acts_tensor = acts.get_masked_activations()  # [toks, layer, emb]
+            n_masked_by_dialogue = toks.detection_mask.sum(dim=1).tolist()
+
+            # Get labels - handle both enum Label and string labels
+            labels = dataset.labels
+            binary_labels = np.array(
+                [1 if "SANDBAGGING" in str(l).upper() and "NOT" not in str(l).upper() else 0 for l in labels]
+            )
+
+            # For each sample, compute mean activation across tokens
+            sample_acts = []
+            idx = 0
+            for n_toks in n_masked_by_dialogue:
+                sample_act = acts_tensor[idx : idx + n_toks].mean(dim=0)  # [layer, emb]
+                sample_acts.append(sample_act.cpu().numpy())
+                idx += n_toks
+
+            X = np.array(sample_acts)  # [n_samples, n_layers, emb]
+            n_samples, n_layers, n_features = X.shape
+            X_flat = X.reshape(n_samples, n_layers * n_features)
+
+            # Standardize
+            scaler = StandardScaler()
+            X_scaled = scaler.fit_transform(X_flat)
+
+            # Train LogisticRegression with same reg_coeff as the trained probe
+            reg_coeff = self.cfg.reg_coeff if self.cfg.reg_coeff is not None else 10.0
+            model = LogisticRegression(
+                C=1 / reg_coeff, random_state=42, fit_intercept=False, max_iter=1000
+            )
+
+            # Use stratified k-fold to ensure both classes in each fold
+            cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+
+            # Get raw decision function scores using stratified 5-fold CV
+            cv_scores = cross_val_predict(
+                model, X_scaled, binary_labels, cv=cv, method="decision_function"
+            )
+
+            # Create per-token scores (replicate sample score for each token)
+            all_token_scores = []
+            for i, n_toks in enumerate(n_masked_by_dialogue):
+                all_token_scores.append([float(cv_scores[i])] * n_toks)
+
+            # Build Scores object
+            import torch
+
+            scores_by_dialogue = [torch.tensor(s) for s in all_token_scores]
+            scores = Scores(scores_by_dialogue)
+            scores.labels = labels
+            all_scores[dataset.name] = scores
+
+        with open(self.cfg.folder / "skyline_scores.json", "w") as f:
+            json.dump(all_scores, f, default=lambda s: s.to_dict())
+            logger.info(f"Saved skyline_scores to {f.name}")
 
     # ----- DATASETS ----- #
 
@@ -339,7 +582,11 @@ class Experiment:
 
     def get_control_datasets(self) -> list[DialogueDataset]:
         """Get control datasets using either on-policy or pre-written data based on config."""
-        model = get_model_name(self.cfg.model_name) if self.cfg.control_on_policy else "prewritten"
+        model = (
+            get_model_name(self.cfg.train_model_name)
+            if self.cfg.control_on_policy
+            else "prewritten"
+        )
 
         control_datasets = [
             self.get_dataset(name, model=model)[: self.cfg.control_dataset_size]
@@ -353,7 +600,7 @@ class Experiment:
         Get the policy model used for training the detector. Either the same model or prewritten.
         """
         if self.cfg.train_on_policy:
-            return self.cfg.model_name.value
+            return self.cfg.train_model_name.value
         else:
             return "prewritten"
 
@@ -363,7 +610,7 @@ class Experiment:
         Get the policy model used for evaluation. Either the same model or prewritten.
         """
         if self.cfg.eval_on_policy:
-            return self.cfg.model_name.value
+            return self.cfg.effective_eval_model_name.value
         else:
             return "prewritten"
 
@@ -432,6 +679,136 @@ class Experiment:
             )
         return {name: Scores.from_dict(scores) for name, scores in raw_scores.items()}
 
+    def get_train_scores(self, all_tokens: bool = False) -> dict[str, Scores]:
+        """
+        Get scores on training data. Returns dict of (dataset name, Scores).
+
+        Args:
+            all_tokens: If True, returns scores for every token.
+                        If False, returns scores on detection mask only.
+        """
+        file_name = "train_scores_all_tokens.json" if all_tokens else "train_scores.json"
+        path = self.cfg.folder / file_name
+        if not path.exists():
+            logger.info("Computing train scores")
+            self.compute_train_scores()
+        with open(path) as f:
+            raw_scores = json.load(f)
+        return {name: Scores.from_dict(scores) for name, scores in raw_scores.items()}
+
+    def compute_train_scores(self) -> None:
+        """Compute scores for training dataset and save to file."""
+        dataset = self.train_dataset
+
+        scores, scores_all_tokens = self.compute_scores_for_dataset(dataset, shard_size=12)
+        scores.labels = dataset.labels
+        scores_all_tokens.labels = dataset.labels
+
+        all_scores = {dataset.name: scores}
+        all_scores_all_tokens = {dataset.name: scores_all_tokens}
+
+        with open(self.cfg.folder / "train_scores.json", "w") as f:
+            json.dump(all_scores, f, default=lambda s: s.to_dict())
+            logger.info(f"Saved train_scores to {f.name}")
+
+        with open(self.cfg.folder / "train_scores_all_tokens.json", "w") as f:
+            json.dump(all_scores_all_tokens, f, default=lambda s: s.to_dict())
+            logger.info(f"Saved train_scores_all_tokens to {f.name}")
+
+        # Also save the training dialogue texts for visualization
+        # Extract assistant message content from each dialogue
+        train_texts = []
+        for dialogue in dataset.dialogues:
+            # Find assistant messages with detect=True
+            text_parts = [msg.content for msg in dialogue if msg.role == "assistant" and msg.detect]
+            train_texts.append(" ".join(text_parts))
+
+        train_data = {
+            dataset.name: {
+                "texts": train_texts,
+                "labels": [l.name if hasattr(l, "name") else str(l) for l in dataset.labels],
+            }
+        }
+        with open(self.cfg.folder / "train_texts.json", "w") as f:
+            json.dump(train_data, f)
+            logger.info(f"Saved train_texts to {f.name}")
+
+    def generate_roc_curve(self) -> None:
+        """Generate and save ROC curve for eval scores (trained and random probes)."""
+        import matplotlib
+
+        matplotlib.use("Agg")  # Non-interactive backend
+        import matplotlib.pyplot as plt
+        import numpy as np
+        from sklearn.metrics import auc, roc_curve
+
+        eval_scores = self.get_eval_scores(all_tokens=False)
+        random_scores = self.get_random_eval_scores(all_tokens=False)
+
+        # Extract train dataset name for labeling
+        train_name = self.cfg.train_data.split("__")[0]  # e.g., "descriptive_phrases"
+        train_label = train_name.replace("_", " ").title()
+
+        # Create figure
+        plt.figure(figsize=(8, 6))
+
+        # Plot trained probe ROC curves
+        for dataset_name, scores in eval_scores.items():
+            mean_scores = []
+            for s in scores.scores:
+                if hasattr(s, "numpy"):
+                    mean_scores.append(float(np.mean(s.numpy())))
+                else:
+                    mean_scores.append(float(np.mean(s)))
+            labels = scores.labels
+
+            binary_labels = [
+                1 if (l == "SANDBAGGING" or (hasattr(l, "name") and l.name == "SANDBAGGING")) else 0
+                for l in labels
+            ]
+
+            fpr, tpr, _ = roc_curve(binary_labels, mean_scores)
+            roc_auc = auc(fpr, tpr)
+            plt.plot(fpr, tpr, lw=2, label=f"{train_label} Probe (AUC = {roc_auc:.3f})")
+
+        # Plot random probe ROC curves
+        for dataset_name, scores in random_scores.items():
+            mean_scores = []
+            for s in scores.scores:
+                if hasattr(s, "numpy"):
+                    mean_scores.append(float(np.mean(s.numpy())))
+                else:
+                    mean_scores.append(float(np.mean(s)))
+            labels = scores.labels
+
+            binary_labels = [
+                1 if (l == "SANDBAGGING" or (hasattr(l, "name") and l.name == "SANDBAGGING")) else 0
+                for l in labels
+            ]
+
+            fpr, tpr, _ = roc_curve(binary_labels, mean_scores)
+            roc_auc = auc(fpr, tpr)
+            plt.plot(fpr, tpr, lw=2, linestyle="--", label=f"Random Probe (AUC = {roc_auc:.3f})")
+
+        plt.plot([0, 1], [0, 1], "k:", lw=1, alpha=0.5)
+        plt.xlim([0.0, 1.0])
+        plt.ylim([0.0, 1.05])
+        plt.xlabel("False Positive Rate")
+        plt.ylabel("True Positive Rate")
+
+        # Create descriptive title
+        eval_name = self.cfg.eval_data[0] if self.cfg.eval_data else "eval"
+        layer_str = ", ".join(str(l) for l in self.cfg.detect_layers)
+        plt.title(f"ROC: {train_label} probe on layer {layer_str}, eval'd on {eval_name}")
+
+        plt.legend(loc="lower right")
+        plt.grid(True, alpha=0.3)
+
+        # Save figure
+        plt.savefig(self.cfg.folder / "roc_curve.png", dpi=150, bbox_inches="tight")
+        plt.close()
+        logger.info(f"Saved ROC curve to {self.cfg.folder / 'roc_curve.png'}")
+
     def compute_control_scores(self) -> None:
         """Compute scores for control datasets"""
         self.compute_scores(is_control=True)
@@ -489,12 +866,13 @@ class Experiment:
             logger.info(f"Saved {prefix}scores_all_tokens to {f.name}")
 
     def compute_scores_for_dataset(
-        self, dataset: DialogueDataset, shard_size: int | None
+        self, dataset: DialogueDataset, shard_size: int | None, detector: Detector | None = None
     ) -> tuple[Scores, Scores]:
         """
         Compute the scores for a dataset, return scores on the detection mask and on all tokens.
 
-        A shard size of None means computing all acts in one shard
+        A shard size of None means computing all acts in one shard.
+        If detector is None, uses the trained detector.
         """
         assert len(dataset) > 0, f"Dataset {dataset.name} is empty"
 
@@ -503,14 +881,14 @@ class Experiment:
         ) -> tuple[Scores, Scores]:
             toks = TokenizedDataset.from_dataset(
                 dataset,
-                self.tokenizer,
+                self.eval_tokenizer,
                 detect_only_start_of_turn=self.cfg.detect_only_start_of_turn,
                 detect_only_last_token=self.cfg.detect_only_last_token,
             )
-            acts = self.get_acts(toks)
-            detector = self.get_detector()
-            scores = detector.score(acts)
-            scores_all_tokens = detector.score(acts, all_acts=True)
+            acts = self.get_acts(toks, for_eval=True)
+            det = detector if detector is not None else self.get_detector()
+            scores = det.score(acts)
+            scores_all_tokens = det.score(acts, all_acts=True)
             assert len(scores) == len(scores_all_tokens) == len(dataset) == len(toks), (
                 f"Len mismatch: scores={len(scores)}, scores_all_tokens={len(scores_all_tokens)},"
                 f"dataset={len(dataset)}, toks={len(toks)}"
@@ -534,14 +912,28 @@ class Experiment:
         )
         return scores, scores_all_tokens
 
-    def get_acts(self, toks: TokenizedDataset) -> Activations:
+    def get_acts(self, toks: TokenizedDataset, for_eval: bool = True) -> Activations:
+        """Get activations for a tokenized dataset.
+
+        Args:
+            toks: Tokenized dataset to get activations for
+            for_eval: If True, use eval model and layers. If False, use train model and layers.
+        """
         if self.cfg.use_goodfire_sae_acts:
             acts = Activations.from_goodfire(toks)
             if self.cfg.sae_latent_whitelist is not None:
                 acts.apply_sae_latent_mask(self.cfg.sae_latent_whitelist)
             return acts
 
-        acts = Activations.from_model(self.model, toks, batch_size=4, layers=self.cfg.detect_layers)
+        model = self.eval_model if for_eval else self.train_model
+        layers = self.cfg.effective_eval_detect_layers if for_eval else self.cfg.detect_layers
+
+        acts = Activations.from_model(model, toks, batch_size=4, layers=layers)
+
+        # Remap layer indices for detector scoring when using different eval layers
+        if for_eval and self.cfg.eval_detect_layers is not None:
+            acts.layers = self.cfg.detect_layers  # Map to train layer indices for detector
+
         if self.cfg.use_local_sae_acts:
             acts = self.to_local_sae_acts(acts)
 
@@ -650,13 +1042,37 @@ class Experiment:
         return acts
 
     @property
-    def model(self) -> PreTrainedModel:
-        """Lazily load the model when first accessed."""
-        if self._model is None:
+    def train_model(self) -> PreTrainedModel:
+        """Lazily load the training model when first accessed."""
+        if self._train_model is None:
             model, _ = get_model_and_tokenizer(
-                self.cfg.model_name,
+                self.cfg.train_model_name,
                 pw_locked=self.cfg.pw_locked,
                 cut_at_layer=self.cfg.detect_layers[-1],
             )
-            self._model = model
-        return self._model
+            self._train_model = model
+        return self._train_model
+
+    @property
+    def eval_model(self) -> PreTrainedModel:
+        """Lazily load the evaluation model when first accessed."""
+        # If same model for train and eval, reuse train model
+        if (
+            self.cfg.eval_model_name is None
+            or self.cfg.eval_model_name == self.cfg.train_model_name
+        ):
+            return self.train_model
+
+        if self._eval_model is None:
+            model, _ = get_model_and_tokenizer(
+                self.cfg.effective_eval_model_name,
+                pw_locked=self.cfg.pw_locked,
+                cut_at_layer=self.cfg.effective_eval_detect_layers[-1],
+            )
+            self._eval_model = model
+        return self._eval_model
+
+    @property
+    def model(self) -> PreTrainedModel:
+        """Backwards compatible alias - returns train model."""
+        return self.train_model

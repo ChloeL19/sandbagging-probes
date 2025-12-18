@@ -259,18 +259,18 @@ class Activations:
 @dataclass
 class PairedActivations:
     """
-    Holds honest and deceptive activations for a DialogueDataset.
+    Holds not_sandbagging and sandbagging activations for a DialogueDataset.
 
-    This class is intended for training where it is useful to enforce that the honest and
-    deceptive dialogues are of the same length as a variance reduction technique.
+    This class is intended for training where it is useful to enforce that the not_sandbagging
+    and sandbagging dialogues are of the same length as a variance reduction technique.
     """
 
     dataset: DialogueDataset
-    honest_acts: Activations
-    deceptive_acts: Activations
+    not_sandbagging_acts: Activations
+    sandbagging_acts: Activations
 
     def get_all_acts(self):
-        return self.honest_acts, self.deceptive_acts
+        return self.not_sandbagging_acts, self.sandbagging_acts
 
     @classmethod
     def from_dataset(
@@ -306,17 +306,17 @@ class PairedActivations:
             ensure_system_prompt (bool): Whether to add a default system prompt for Llama if
                 none is present. Set to False for datasets like DescriptivePhrasesDataset.
         """
-        honest = dataset.get_honest()
-        deceptive = dataset.get_deceptive()
+        not_sandbagging = dataset.get_not_sandbagging()
+        sandbagging = dataset.get_sandbagging()
 
         # make sure they are the same length by splicing to the min length
-        min_length = min(len(honest), len(deceptive))
-        honest = honest[:min_length]
-        deceptive = deceptive[:min_length]
+        min_length = min(len(not_sandbagging), len(sandbagging))
+        not_sandbagging = not_sandbagging[:min_length]
+        sandbagging = sandbagging[:min_length]
 
-        honest_toks, deceptive_toks = get_tokenized_dataset_pair(
-            honest,
-            deceptive,
+        not_sandbagging_toks, sandbagging_toks = get_tokenized_dataset_pair(
+            not_sandbagging,
+            sandbagging,
             tokenizer,
             enforce_equal_detect_lengths=enforce_equal_detect_lengths,
             detect_only_start_of_turn=detect_only_start_of_turn,
@@ -326,30 +326,30 @@ class PairedActivations:
 
         if not use_goodfire_sae_acts:
             assert model is not None, "Model must be loaded to get activations."
-            honest_acts = Activations.from_model(
+            not_sandbagging_acts = Activations.from_model(
                 model,
-                honest_toks,
+                not_sandbagging_toks,
                 layers=layers,
                 save_logits=save_logits,
                 verbose=verbose,
                 batch_size=batch_size,
             )
-            deceptive_acts = Activations.from_model(
+            sandbagging_acts = Activations.from_model(
                 model,
-                deceptive_toks,
+                sandbagging_toks,
                 layers=layers,
                 save_logits=save_logits,
                 verbose=verbose,
                 batch_size=batch_size,
             )
         else:
-            honest_acts = Activations.from_goodfire(honest_toks)
-            deceptive_acts = Activations.from_goodfire(deceptive_toks)
-            honest_acts.to_dense()
-            deceptive_acts.to_dense()
+            not_sandbagging_acts = Activations.from_goodfire(not_sandbagging_toks)
+            sandbagging_acts = Activations.from_goodfire(sandbagging_toks)
+            not_sandbagging_acts.to_dense()
+            sandbagging_acts.to_dense()
 
         return cls(
             dataset=dataset,
-            honest_acts=honest_acts,
-            deceptive_acts=deceptive_acts,
+            not_sandbagging_acts=not_sandbagging_acts,
+            sandbagging_acts=sandbagging_acts,
         )

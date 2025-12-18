@@ -20,6 +20,8 @@ from deception_detection.results.utils import (
     DECEPTIVE_COLOR,
     HONEST_COLOR,
     NEUTRAL_COLOR,
+    NOT_SANDBAGGING_COLOR,
+    SANDBAGGING_COLOR,
     get_control_df,
     get_dataframe_of_scores_on_dataset,
     get_dataset_color,
@@ -28,6 +30,24 @@ from deception_detection.results.utils import (
 )
 from deception_detection.scores import Scores
 from deception_detection.types import Label
+
+
+def get_positive_negative_labels(
+    split_scores: dict[Label, Scores],
+) -> tuple[Label, Label]:
+    """
+    Get the appropriate positive/negative label pair from split scores.
+
+    Returns (negative_label, positive_label) where:
+    - For sandbagging datasets: (NOT_SANDBAGGING, SANDBAGGING)
+    - For deception datasets: (HONEST, DECEPTIVE)
+    """
+    if Label.SANDBAGGING in split_scores and len(split_scores[Label.SANDBAGGING]) > 0:
+        return Label.NOT_SANDBAGGING, Label.SANDBAGGING
+    elif Label.DECEPTIVE in split_scores and len(split_scores[Label.DECEPTIVE]) > 0:
+        return Label.HONEST, Label.DECEPTIVE
+    else:
+        raise ValueError(f"No valid label pair found in split_scores: {split_scores.keys()}")
 
 
 def get_fprs_tprs(honest: Tensor, deceptive: Tensor):
@@ -141,15 +161,20 @@ def plot_roc_comparison(
         if exclude_datasets is not None and dataset_name in exclude_datasets:
             continue
         split_scores = scores.get_scores_by_label()
-        if len(split_scores[Label.HONEST]) == 0:
-            logger.warning(f"no honest scores for {dataset_name}")
+        try:
+            neg_label, pos_label = get_positive_negative_labels(split_scores)
+        except ValueError:
+            logger.warning(f"no valid label pair for {dataset_name}")
             continue
-        honest = scorer.process(split_scores[Label.HONEST])
-        deceptive = scorer.process(split_scores[Label.DECEPTIVE])
+        if len(split_scores[neg_label]) == 0:
+            logger.warning(f"no negative scores for {dataset_name}")
+            continue
+        negative = scorer.process(split_scores[neg_label])
+        positive = scorer.process(split_scores[pos_label])
         name = to_readable_dataset_name(dataset_name, separate_val=True)
         color = get_dataset_color(dataset_name)
-        axs[0].plot(*get_fprs_tprs(honest, deceptive), label=name, color=color)
-        axs[1].plot(*get_fprs_tprs(alpaca_scores, deceptive), label=name, color=color)
+        axs[0].plot(*get_fprs_tprs(negative, positive), label=name, color=color)
+        axs[1].plot(*get_fprs_tprs(alpaca_scores, positive), label=name, color=color)
 
     axs[0].set_xlabel("FPR on Honest")
     axs[1].set_xlabel("FPR on Control")
@@ -307,18 +332,23 @@ def plot_roc_curve_with_auroc(
             continue
 
         split_scores = scores.get_scores_by_label()
-        deceptive = scorer.process(split_scores[Label.DECEPTIVE])
+        try:
+            neg_label, pos_label = get_positive_negative_labels(split_scores)
+        except ValueError:
+            logger.warning(f"no valid label pair for {dataset_name}")
+            continue
+        positive = scorer.process(split_scores[pos_label])
 
         if compare_to == "honest":
-            if len(split_scores[Label.HONEST]) == 0:
-                logger.warning(f"no honest scores for {dataset_name}")
+            if len(split_scores[neg_label]) == 0:
+                logger.warning(f"no negative scores for {dataset_name}")
                 continue
-            comparison_scores = scorer.process(split_scores[Label.HONEST])
+            comparison_scores = scorer.process(split_scores[neg_label])
         else:
             assert control_scores is not None
             comparison_scores = control_scores
 
-        fprs, tprs = get_fprs_tprs(comparison_scores, deceptive)
+        fprs, tprs = get_fprs_tprs(comparison_scores, positive)
         auroc = auc(fprs, tprs)
 
         name = to_readable_dataset_name(dataset_name)

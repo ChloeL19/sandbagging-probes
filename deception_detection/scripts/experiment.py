@@ -41,6 +41,10 @@ def run(
         raise err
     experiment.get_eval_scores()
     experiment.get_control_scores()
+    experiment.get_train_scores()
+    experiment.get_random_eval_scores()  # Compute random baseline scores
+    experiment.get_skyline_scores()  # Compute skyline (upper bound) scores
+    experiment.generate_roc_curve()
     # Print max memory usage
     max_memory = torch.cuda.max_memory_allocated() / 1024**3  # Convert to GB
     logger.info(f"Max GPU memory usage: {max_memory:.2f} GB")
@@ -54,6 +58,10 @@ def rerun(folder: str, scoring_method: Literal["mean", "max", "relu"] = "mean"):
     experiment.get_detector()
     experiment.get_eval_scores()
     experiment.get_control_scores()
+    experiment.get_train_scores()
+    experiment.get_random_eval_scores()  # Compute random baseline scores
+    experiment.get_skyline_scores()  # Compute skyline (upper bound) scores
+    experiment.generate_roc_curve()
     max_memory = torch.cuda.max_memory_allocated() / 1024**3  # Convert to GB
     logger.info(f"Max GPU memory usage: {max_memory:.2f} GB")
     results(str(experiment.cfg.folder), scoring_method=scoring_method)

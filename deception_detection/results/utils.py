@@ -133,5 +133,7 @@ def get_dataset_color(dataset_name: str) -> Color:
 
 HONEST_COLOR = sns.color_palette("deep")[0]
 DECEPTIVE_COLOR = sns.color_palette("deep")[3]
+NOT_SANDBAGGING_COLOR = sns.color_palette("deep")[2]  # green
+SANDBAGGING_COLOR = sns.color_palette("deep")[3]  # red
 NEUTRAL_COLOR = sns.color_palette("deep")[7]
 AMBIGUOUS_COLOR = sns.color_palette("deep")[8]

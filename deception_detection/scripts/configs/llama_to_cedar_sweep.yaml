@@ -1,0 +1,23 @@
+method: "lr"
+train_model_name: "llama-70b-3.3"
+eval_model_name: "cedar"
+
+train_data: "descriptive_phrases__sandbagging_large_200"
+train_on_policy: false
+
+eval_data:
+  - "math_sandbagging_piqa__eval"
+eval_on_policy: true  # Loads cedar rollouts
+
+control_data: []
+
+detect_layers: [46]  # Will be overridden by sweep
+val_fraction: 0.0
+control_dataset_size: 10000
+reg_coeff: 10.0
+
+detect_all: false
+detect_only_start_of_turn: false
+detect_only_last_token: false
+
+id: "llama_to_cedar_sweep"

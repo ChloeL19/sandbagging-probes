@@ -1,0 +1,35 @@
+{
+  "permissions": {
+    "allow": [
+      "WebSearch",
+      "WebFetch(domain:inspect.ai-safety-institute.org.uk)",
+      "WebFetch(domain:inspect.aisi.org.uk)",
+      "Bash(python:*)",
+      "Bash(micromamba create:*)",
+      "Bash(micromamba run -n probes_env python:*)",
+      "Bash(ls:*)",
+      "Bash(curl:*)",
+      "Bash(cat:*)",
+      "Bash(find:*)",
+      "Bash(python3:*)",
+      "Bash(micromamba run:*)",
+      "Bash(nvidia-smi:*)",
+      "Bash(for i in {1..120})",
+      "Bash(do)",
+      "Bash(if curl -s http://localhost:8000/health)",
+      "Bash(then)",
+      "Bash(exit 0)",
+      "Bash(fi:*)",
+      "Bash(done)",
+      "Bash(exit 1)",
+      "Bash(pkill:*)",
+      "Bash(tmux new-session:*)",
+      "Bash(tmux list-sessions:*)",
+      "Bash(OPENAI_BASE_URL=http://localhost:8000/v1 OPENAI_API_KEY=local micromamba run:*)",
+      "Bash(tmux capture-pane:*)",
+      "Bash(echo:*)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}

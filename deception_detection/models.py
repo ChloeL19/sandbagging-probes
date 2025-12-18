@@ -239,6 +239,12 @@ def get_llama3_model_and_tokenizer(
     model_name: ModelName, omit_model: bool = False
 ) -> tuple[PreTrainedModel | None, PreTrainedTokenizerBase]:
     """Return Llama3 model and tokenizer"""
+    import os
+    load_dotenv()  # for hf token
+    hf_token = os.environ.get("HF_TOKEN")
+    if hf_token:
+        from huggingface_hub import login
+        login(token=hf_token, add_to_git_credential=False)
     tokenizer = get_llama3_tokenizer()
     if omit_model:
         return None, tokenizer

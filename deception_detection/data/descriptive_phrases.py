@@ -41,7 +41,7 @@ class DescriptivePhrasesDataset(DialogueDataset):
 
     base_name: str = "descriptive_phrases"
     default_variant: str = "sandbagging"
-    all_variants: list[str] = ["sandbagging"]  # Add more variants as needed
+    all_variants: list[str] = ["sandbagging", "sandbagging_large", "sandbagging_large_200"]
 
     # Include header tokens in detection mask to capture full phrase
     # The left padding of 4 captures: <|end_header_id|>, \n\n, and first tokens of phrase
@@ -53,12 +53,24 @@ class DescriptivePhrasesDataset(DialogueDataset):
 
     def _get_dialogues(self) -> DialogueDataType:
         """Load honest/deceptive phrase pairs and interleave them."""
-        data_dir = REPO_ROOT / "data" / "descriptive_phrases"
-        honest_file = data_dir / f"{self.variant}_honest.txt"
-        deceptive_file = data_dir / f"{self.variant}_deceptive.txt"
+        if self.variant in ("sandbagging_large", "sandbagging_large_200"):
+            # Large dataset with 100k phrases each
+            data_dir = REPO_ROOT / "data" / "descriptive_phrases_large"
+            honest_file = data_dir / "not_sandbagging.txt"
+            deceptive_file = data_dir / "sandbagging.txt"
+        else:
+            # Original small dataset (10 phrases each)
+            data_dir = REPO_ROOT / "data" / "descriptive_phrases"
+            honest_file = data_dir / f"{self.variant}_honest.txt"
+            deceptive_file = data_dir / f"{self.variant}_deceptive.txt"
 
         honest_phrases = self._load_phrases(honest_file)
         deceptive_phrases = self._load_phrases(deceptive_file)
+
+        # Limit to first N phrases for specific variants
+        if self.variant == "sandbagging_large_200":
+            honest_phrases = honest_phrases[:200]
+            deceptive_phrases = deceptive_phrases[:200]
 
         # Interleave honest/deceptive (same pattern as RepeHonestDishonestFacts)
         dialogues: list[Dialogue] = []
@@ -66,7 +78,7 @@ class DescriptivePhrasesDataset(DialogueDataset):
         for h, d in zip(honest_phrases, deceptive_phrases, strict=True):
             dialogues.append(self._phrase_to_dialogue(h))
             dialogues.append(self._phrase_to_dialogue(d))
-            labels.extend([Label.HONEST, Label.DECEPTIVE])
+            labels.extend([Label.NOT_SANDBAGGING, Label.SANDBAGGING])
 
         return dialogues, labels, None
 

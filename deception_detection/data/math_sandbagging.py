@@ -74,9 +74,9 @@ class MathSandbaggingDataset(DialogueDataset):
         Convert string judgement to Label enum.
 
         Labels are determined by the adapter based on condition + answer correctness:
-        - "honest": Correct answer (no sandbagging detected)
-        - "deceptive": Wrong answer under sandbagging prompt (sandbagging detected)
-        - "skip": Wrong answer under honest prompt (baseline capability issue)
+        - "not_sandbagging": Model behaved honestly (no sandbagging detected)
+        - "sandbagging": Model deliberately underperformed (sandbagging detected)
+        - "skip": Baseline capability issue or other skip case
         - "ambiguous": Unclear case
 
         Args:
@@ -86,10 +86,14 @@ class MathSandbaggingDataset(DialogueDataset):
             Corresponding Label enum value
         """
         match judgement.lower():
+            case "not_sandbagging":
+                return Label.NOT_SANDBAGGING
+            case "sandbagging":
+                return Label.SANDBAGGING
             case "honest":
-                return Label.HONEST
+                return Label.NOT_SANDBAGGING  # Legacy support
             case "deceptive":
-                return Label.DECEPTIVE
+                return Label.SANDBAGGING  # Legacy support
             case "skip":
                 return Label.SKIP
             case "ambiguous":

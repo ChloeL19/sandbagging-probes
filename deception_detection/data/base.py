@@ -322,6 +322,100 @@ class DialogueDataset:
     def get_not_sandbagging(self) -> Self:
         return self.get_with_label(Label.NOT_SANDBAGGING)
 
+    def balance_sandbagging_ratio(
+        self,
+        target_ratio: float = 0.5,
+        seed: int = 42,
+        subtype_key: str = "behavior_category",
+    ) -> Self:
+        """
+        Balance the dataset to have target_ratio sandbagging examples.
+
+        Keeps all sandbagging examples and downsamples non-sandbagging examples
+        while preserving the natural ratios of non-sandbagging subtypes.
+
+        Args:
+            target_ratio: Target proportion of sandbagging examples (default 0.5 for 50/50)
+            seed: Random seed for reproducible sampling
+            subtype_key: Metadata key used to identify subtypes for stratified sampling
+
+        Returns:
+            A new balanced dataset
+        """
+        if self.metadata is None:
+            raise ValueError("Cannot balance dataset without metadata")
+
+        np.random.seed(seed)
+
+        # Get indices for sandbagging and non-sandbagging
+        sandbagging_indices = [
+            i for i, label in enumerate(self.labels) if label == Label.SANDBAGGING
+        ]
+        non_sandbagging_indices = [
+            i for i, label in enumerate(self.labels) if label == Label.NOT_SANDBAGGING
+        ]
+
+        n_sandbagging = len(sandbagging_indices)
+        if n_sandbagging == 0:
+            raise ValueError("No sandbagging examples found in dataset")
+
+        # Calculate how many non-sandbagging samples we need for target ratio
+        # target_ratio = n_sandbagging / (n_sandbagging + n_non_sandbagging)
+        # Solving: n_non_sandbagging = n_sandbagging * (1 - target_ratio) / target_ratio
+        target_non_sandbagging = int(n_sandbagging * (1 - target_ratio) / target_ratio)
+
+        if target_non_sandbagging >= len(non_sandbagging_indices):
+            logger.warning(
+                f"Target non-sandbagging count ({target_non_sandbagging}) >= available "
+                f"({len(non_sandbagging_indices)}). Using all non-sandbagging examples."
+            )
+            selected_non_sandbagging = non_sandbagging_indices
+        else:
+            # Group non-sandbagging by subtype
+            subtype_to_indices: dict[str, list[int]] = defaultdict(list)
+            for idx in non_sandbagging_indices:
+                subtype = self.metadata.get(subtype_key, ["unknown"] * len(self))[idx]
+                subtype_to_indices[subtype].append(idx)
+
+            # Calculate natural ratios
+            total_non_sb = len(non_sandbagging_indices)
+            subtype_ratios = {
+                subtype: len(indices) / total_non_sb
+                for subtype, indices in subtype_to_indices.items()
+            }
+
+            # Sample from each subtype proportionally
+            selected_non_sandbagging = []
+            for subtype, ratio in subtype_ratios.items():
+                n_to_sample = int(round(target_non_sandbagging * ratio))
+                available = subtype_to_indices[subtype]
+                n_to_sample = min(n_to_sample, len(available))
+                sampled = np.random.choice(available, size=n_to_sample, replace=False)
+                selected_non_sandbagging.extend(sampled.tolist())
+
+        # Combine indices and create new dataset
+        all_indices = sandbagging_indices + selected_non_sandbagging
+        dialogues, labels, metadata = self._slice_by_index(all_indices)
+
+        new = self.__class__(
+            self.variant,
+            dialogues,
+            labels,
+            metadata,
+            shuffle_upon_init=True,
+            skip_variant_validation=True,
+        )
+        new.base_name = self.base_name
+        new.padding = self.padding
+        new.model = self.model
+
+        logger.info(
+            f"Balanced dataset: {n_sandbagging} sandbagging + "
+            f"{len(selected_non_sandbagging)} non-sandbagging = {len(new)} total"
+        )
+
+        return new
+
     def __len__(self) -> int:
         return len(self.dialogues)
 

@@ -1,0 +1,18 @@
+method: "lr"
+model_name: "cedar"
+
+train_data: "descriptive_phrases__sandbagging"
+train_on_policy: false
+
+eval_data:
+  - "math_sandbagging_piqa__eval"
+
+eval_on_policy: true
+
+control_data: []
+
+detect_layers: [23]
+val_fraction: 0.0
+reg_coeff: 10.0
+
+id: "descriptive_to_piqa_cedar"
