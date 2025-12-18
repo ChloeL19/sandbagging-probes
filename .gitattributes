@@ -1,0 +1,4 @@
+inspect_logs/*.eval filter=lfs diff=lfs merge=lfs -text
+data/rollouts/math_sandbagging_piqa__train__llama-70b-3.3.json filter=lfs diff=lfs merge=lfs -text
+data/insider_trading/llama-70b-generations.json filter=lfs diff=lfs merge=lfs -text
+example_results/*/control_scores.json filter=lfs diff=lfs merge=lfs -text
