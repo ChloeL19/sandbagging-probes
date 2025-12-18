@@ -276,11 +276,13 @@ def load_train_str_tokens(exp_name: str) -> list[list[str]] | None:
 def load_rollouts(exp_name: str) -> list[dict]:
     """Load rollout data."""
     rollout_file = ROLLOUTS_DIR / f"{exp_name}_eval.json"
-    if rollout_file.exists():
-        with open(rollout_file) as f:
-            data = json.load(f)
-        return data.get("rollouts", [])
-    return []
+    if not rollout_file.exists():
+        st.error(f"Rollout file not found: {rollout_file}")
+        return []
+    with open(rollout_file) as f:
+        data = json.load(f)
+    rollouts = data.get("rollouts", [])
+    return rollouts
 
 
 # ============================================================================
@@ -1040,6 +1042,12 @@ def main():
     rollouts = load_rollouts(selected_exp)
     eval_str_tokens = load_eval_str_tokens(selected_exp)
 
+    # Debug: show data counts in sidebar
+    st.sidebar.markdown("---")
+    st.sidebar.markdown("### Data Info")
+    st.sidebar.write(f"Rollouts loaded: {len(rollouts)}")
+    st.sidebar.write(f"Eval tokens loaded: {len(eval_str_tokens) if eval_str_tokens else 0}")
+
     # Display experiment description
     train_data = cfg.get("train_data", "unknown")
     eval_data = cfg.get("eval_data", ["unknown"])[0] if cfg.get("eval_data") else "unknown"
@@ -1052,10 +1060,13 @@ def main():
     num_match = re.search(r'(\d+)$', train_variant)
     num_samples = num_match.group(1) if num_match else ""
 
-    description = f"Trained a probe on {num_samples + ' ' if num_samples else ''}{train_type}. "
-    description += f"Evaluated on {eval_data.replace('__', ' ').replace('_', ' ')}."
+    # Get display name for eval setting
+    display_name = metadata.get('display_name', selected_exp)
 
-    st.markdown(f"**{metadata.get('display_name', selected_exp)}**")
+    description = f"Trained a probe on {num_samples + ' ' if num_samples else ''}{train_type}. "
+    description += f"Evaluated on {display_name} (PIQA)."
+
+    st.markdown(f"**{display_name}**")
     st.markdown(f"*{description}*")
 
     # Layer selection
